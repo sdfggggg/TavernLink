@@ -1,0 +1,20 @@
+#tavern-link { margin: .65em 0; overflow-wrap: anywhere; }
+#tavern-link details { border: 1px solid #8199a866; border-radius: 12px; padding: 10px; }
+#tavern-link summary { cursor: pointer; font-weight: 650; line-height: 1.8; }
+#tavern-link summary small { display: inline-block; background: #4ea5a529; color: inherit; padding: 0 8px; border-radius: 12px; }
+#tavern-link section { display: grid; gap: 9px; margin-top: 10px; min-width: 0; }
+#tavern-link section > *, #tavern-link select, #tavern-link .text_pole { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
+#tavern-link select, #tavern-link .text_pole { min-height: 40px; font-size: 16px; }
+#tavern-link b { display: block; margin: 8px 0; }
+#tavern-link label { line-height: 1.7; }
+#tavern-link small, #tavern-link [role=status] { font-size: .89em; line-height: 1.5; opacity: .9; }
+#tavern-link button { background: #809aaa25; color: inherit; border: 1px solid #8199a860; border-radius: 9px; min-height: 42px; cursor: pointer; padding: 7px 9px; font: inherit; }
+#tavern-link .tl-main { color: #fff; background: #146d66; border-color: #339784; }
+#tavern-link button:disabled { opacity: .48; }
+#tavern-link .tl-row { display: flex; gap: 8px; }
+#tavern-link .tl-row button { flex: 1; }
+#tavern-link [data-el=diff] { max-height: 50vh; overflow: auto; margin: 10px 0; }
+#tavern-link pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .94em; padding: 8px; margin: 6px 0; direction: ltr; unicode-bidi: plaintext; }
+#tavern-link .tl-before { border-left: 3px solid #df8066; background: #d55b3b18; }
+#tavern-link .tl-after { border-left: 3px solid #48bd96; background: #38c58b18; }
+#tavern-link [hidden] { display: none !important; }

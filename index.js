@@ -1,0 +1,193 @@
+import {check,copy,privateIP,randomId,importKey,seal,open,diffs} from './shared.js';
+import {current,collect,apply,observe} from './host.js';
+
+function mount(root) {
+    const box = document.createElement('div');
+    box.id='tavern-link';
+    box.className='extension_container';
+    box.innerHTML='<details><summary>局域网调试 · Tavern Link <small data-el="badge">未连接</small></summary>'+
+        '<section><b>01　配对电脑</b>'+
+        '<input class="text_pole" data-el="host" placeholder="电脑地址，例如 192.168.1.20:8177" autocomplete="off">'+
+        '<input class="text_pole" data-el="code" type="password" autocomplete="off" placeholder="电脑上显示的配对码，可带短横线">'+
+        '<b>02　选择本次分享的内容</b><button data-el="list">刷新角色与书单</button>'+
+        '<label><input type="checkbox" data-el="card"> <span data-el="name"></span></label>'+
+        '<label>世界书<select data-el="book"></select></label>'+
+        '<label><input type="checkbox" data-el="live"> 试聊时实时分享该书命中编号</label>'+
+        '<label>聊天正文<select data-el="count"><option value="0">不分享</option><option value="4">最近 4 条</option><option value="12">最近 12 条</option></select></label>'+
+        '<small>电脑会保存所选内容。世界书包含最近一次全局激活中属于该书的编号。每次写回均需在此确认。</small>'+
+        '<div class="tl-row"><button class="tl-main" data-el="connect">连接并分享</button><button data-el="stop" disabled>断开</button></div>'+
+        '<div data-el="state" role="status">先在电脑启动 Tavern Link。仅在可信局域网内使用。</div>'+
+        '<div data-el="review" hidden><b>03　核对修改</b><div data-el="reason"></div><div data-el="diff"></div>'+
+        '<div class="tl-row"><button data-el="reject">拒绝</button><button class="tl-main" data-el="accept">确认写入</button></div></div></section></details>';
+    for (const b of box.querySelectorAll('button')) b.type='button';
+    root.append(box);
+    const ui = Object.fromEntries(Array.from(box.querySelectorAll('[data-el]'),e=>[e.dataset.el,e]));
+    let session = null, shown = null, busy = false;
+    const status = (text,badge) => {ui.state.textContent=text; ui.badge.textContent=badge;};
+    const message = e => String(e?.message || e).slice(0,230);
+    const lock = () => {
+        for (const k of ['list','card','host','code','book','count','live']) ui[k].disabled = !!session;
+        if (!session && !shown?.avatar) ui.card.disabled = true;
+        ui.stop.disabled = !session || busy;
+        ui.connect.disabled = busy || !!session?.proposal || !!session?.result;
+        ui.connect.textContent = session?'重新分享':'连接并分享';
+        ui.accept.disabled=ui.reject.disabled=busy || !!session?.result;
+        ui.review.hidden = !session?.proposal || !!session?.result;
+    };
+    function list() {
+        shown=current();
+        ui.name.textContent = shown.avatar?'当前角色卡 · '+shown.name:'请打开单人角色聊天后刷新';
+        ui.card.checked = !!shown.avatar;
+        ui.book.replaceChildren(new Option('不分享世界书',''));
+        for (const name of new Set([shown.bound,...shown.books].filter(Boolean)))
+            ui.book.add(new Option(name+(name===shown.bound?' · 角色主书':''),name));
+        ui.book.value = shown.bound || '';
+        lock();
+    }
+    ui.list.onclick=list;
+    list();
+    box.querySelector('details').addEventListener('toggle',e=>{if(e.target.open && !session) list();});
+    async function exchange(s,body) {
+        const nonce=randomId();
+        const data=await seal(s.key,{...body,nonce,sid:s.sid,seq:++s.seq},'phone');
+        const control=new AbortController();
+        const timer=setTimeout(()=>control.abort(),30000);
+        try {
+            const r=await fetch('/proxy/'+encodeURIComponent(s.url),{method:'POST',
+                headers:{'Content-Type':'text/plain'},body:data,signal:control.signal});
+            check(r.ok,r.status===403?'配对失败，请检查配对码和酒馆端点授权':'电脑连接失败 HTTP '+r.status);
+            const answer=await open(s.key,await r.text(),'pc');
+            check(answer.nonce===nonce,'响应不匹配');
+            check(answer.ok,answer.error || '连接已失效');
+            return answer;
+        } finally {clearTimeout(timer);}
+    }
+    function stop(note) {
+        const s=session;
+        session=null;
+        if (s) {
+            clearTimeout(s.timer);
+            if (typeof s.unsubscribe==='function') Promise.resolve().then(s.unsubscribe).catch(()=>{});
+            if (s.ready) exchange(s,{type:'bye'}).catch(()=>{});
+        }
+        busy=false;
+        ui.diff.replaceChildren(); ui.reason.textContent='';
+        lock(); status(note,'未连接');
+    }
+    ui.stop.onclick=()=>{ui.code.value='';stop('已停止分享，电脑上的快照与备份仍保留。');};
+    function preview(s,p) {
+        const changes=diffs(s.snap,p);
+        ui.reason.textContent=(p.target==='card'?s.snap.card.name:s.snap.world.name)+' · '+p.reason;
+        ui.diff.replaceChildren();
+        for (const item of changes) {
+            const title=document.createElement('strong');
+            title.textContent=(item.uid===null?'角色卡':'条目 #'+item.uid)+' / '+item.key;
+            ui.diff.append(title);
+            for (const key of ['before','after']) {
+                const pre=document.createElement('pre');
+                pre.className='tl-'+key;
+                const v=item[key];
+                pre.textContent=(key==='before'?'原文　':'改为　')+(typeof v==='string'?(v || '（空）'):JSON.stringify(v));
+                ui.diff.append(pre);
+            }
+        }
+        s.proposal=p;
+        lock(); status('请核对下方 '+changes.length+' 处改动。确认前先关闭其他编辑器。','待确认');
+        window.toastr?.info('请到扩展设置 → 局域网调试，核对 Agent 提案。','Tavern Link');
+    }
+    const schedule = (s,ms=2300) => {
+        if (session!==s) return;
+        clearTimeout(s.timer);
+        s.timer=setTimeout(()=>tick(s),ms);
+    };
+    async function tick(s) {
+        if (session!==s) return;
+        if (busy || document.hidden) return schedule(s);
+        if (Date.now()>s.end && !s.result) return stop('30 分钟分享已结束，请重新配对');
+        const now=current();
+        if (!s.result && (now.avatar!==s.scope.avatar || now.chat!==s.scope.chat)) return stop('角色或聊天已切换，分享已停止');
+        const sending=s.result;
+        try {
+            const observation=s.observation;
+            const reply=await exchange(s,sending || {type:'poll',base:s.snap.base,observation});
+            if (session!==s || busy) return;
+            if (!sending && observation && s.observation===observation) {
+                s.observation=null;
+                s.snap.activation=observation;
+            }
+            s.errors=0;
+            if (sending) {
+                s.result=null; s.proposal=null;
+                if (sending.status==='uncertain') return stop('操作未能确认。'+s.note+' 请核对手机数据后重新分享。');
+                s.label=sending.status==='applied'?'已写入并读回验证。请试聊后点「重新分享」。':'已拒绝提案，未写入。';
+                lock();
+            }
+            if (!s.proposal && reply.proposal && !sending) preview(s,reply.proposal);
+            else if (!s.proposal) status(s.label,'已连接');
+            else status('等待你核对下方改动','待确认');
+        } catch(e) {
+            if (session!==s || busy) return;
+            s.errors++;
+            if (s.errors>=4) return stop((s.result?'请核对手机写入状态，回执未确认。':'')+message(e)+'，请重新连接');
+            status((s.result?'正在补发回执。':'')+message(e)+'，正在重试…','重试中');
+        } finally {schedule(s,s.errors?5000:2300);}
+    }
+    ui.connect.onclick=async()=>{
+        if (busy) return;
+        try {
+            if (session) stop('更新中');
+            const host=ui.host.value.trim().replace(/^http:\/\//i,'').replace(/\/$/,'');
+            const [ip,port='8177',...rest]=host.split(':');
+            check(privateIP(ip) && !rest.length && /^\d{1,5}$/.test(port) && +port>0 && +port<=65535,'请填写电脑的局域网 IPv4 地址和端口');
+            const scope={avatar:shown.avatar,chat:shown.chat,card:ui.card.checked,book:ui.book.value,count:Number(ui.count.value)};
+            busy=true;
+            const s=session={scope,url:'http://'+ip+':'+port+'/sync',seq:0,errors:0,end:Date.now()+1800000};
+            lock(); status('正在读取所选内容。首次使用请核对并允许电脑地址。','配对中');
+            s.key=await importKey(ui.code.value); s.sid=randomId();
+            s.snap=await collect(scope);
+            await exchange(s,{type:'share',snap:s.snap});
+            s.ready=true;
+            s.label='已分享'+(scope.card?'角色卡 ':'')+(scope.book?'《'+scope.book+'》 '+Object.keys(s.snap.world.entries).length+' 条 ':'')+(scope.count?'及最近聊天':' · 未分享聊天')+'。试聊后请重新分享。';
+            if (scope.book && ui.live.checked) {
+                try {
+                    s.unsubscribe=await observe(scope,batch=>{
+                        if (s===session && Date.now()<s.end && !busy && !s.result) s.observation=batch;
+                    });
+                    s.label=s.label.replace('试聊后请重新分享。','实时观察已开启，仅自动更新命中编号。');
+                } catch {s.label+=' 当前无法实时观察。';}
+            }
+            busy=false; lock(); status(s.label,'已连接'); schedule(s);
+        } catch(e) {stop(message(e));}
+    };
+    async function decide(accept) {
+        const s=session;
+        if (busy || !s?.proposal || s.result) return;
+        busy=true; lock(); clearTimeout(s.timer);
+        const p=s.proposal;
+        let statusCode='rejected';
+        try {
+            if (accept) {
+                check(s.errors===0,'连接异常');
+                status('正在重新核对原文并写入…','保存中');
+                const actual=await apply(s.scope,s.snap,p,()=>session===s && Date.now()<s.end);
+                s.observation=null;
+                s.snap={...s.snap,[p.target]:copy(actual),base:randomId(),captured:new Date().toISOString()};
+                if (s.snap.activation) s.snap.activation={state:'retest_required'};
+                statusCode='applied';
+            }
+        } catch(e) {s.note=message(e);statusCode='uncertain';}
+        s.result={type:'result',id:p.id,status:statusCode};
+        if (statusCode==='applied') s.result.snap=s.snap;
+        busy=false;lock();status(statusCode==='uncertain'?s.note:'正在发送回执…','同步中'); schedule(s,0);
+    }
+    ui.accept.onclick=()=>decide(true);
+    ui.reject.onclick=()=>decide(false);
+}
+function init() {
+    if (document.getElementById('tavern-link')) return;
+    const root=document.querySelector('#extensions_settings2, #extensions_settings');
+    if (root && window.SillyTavern?.getContext) mount(root);
+    else if (attempts++<120) setTimeout(init,500);
+}
+let attempts=0;
+init();

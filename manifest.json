@@ -1,0 +1,11 @@
+{
+  "display_name": "Tavern Link · 局域网调试",
+  "loading_order": 110,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Tavern Link",
+  "version": "1.0.0",
+  "auto_update": false
+}
