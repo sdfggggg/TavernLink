@@ -1,5 +1,9 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-node pc\server.mjs
-pause
+where node.exe >nul 2>&1
+if errorlevel 1 (
+  echo Please install Node.js 20 or newer.
+  pause
+  exit /b 1
+)
+powershell.exe -NoProfile -Command "Start-Process -FilePath 'node.exe' -ArgumentList 'pc/gui.mjs' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden"

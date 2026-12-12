@@ -101,7 +101,7 @@ async function mcp() {
         try {req=JSON.parse(line);} catch {send({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}});continue;}
         if (req?.id===undefined) continue;
         const reply={jsonrpc:'2.0',id:req.id};
-        if (req.method==='initialize') reply.result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'tavern-link',version:'1.0.0'}};
+        if (req.method==='initialize') reply.result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'tavern-link',version:'1.1.0'}};
         else if (req.method==='ping') reply.result={};
         else if (req.method==='tools/list') reply.result={tools};
         else if (req.method==='tools/call' && tools.some(t=>t.name===req.params?.name)) {
@@ -126,3 +126,4 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
         }
     } catch(e) {console.error(e.message);process.exitCode=1;}
 }
+

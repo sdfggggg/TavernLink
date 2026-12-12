@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tavern Link · 局域网调试</title><link rel="stylesheet" href="panel.css"><script type="module" src="panel.js"></script></head>
+<body><main>
+<header><div class="brand"><svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#126555"/><path d="M11 14h18M20 14v15M10 21l5 5m15-5-5 5" stroke="#faf6eb" stroke-width="3.2" stroke-linecap="round"/></svg>Tavern Link <span>1.1</span></div><button id="exit" class="flat">退出服务</button></header>
+<div class="heading"><h1>连接安卓酒馆</h1><div id="badge" role="status">准备中</div></div>
+<div id="error" role="alert" hidden></div>
+<div class="layout">
+<section class="main">
+<div class="bar"><label for="nic">电脑网络</label><select id="nic"></select><button id="start" class="primary">启动配对</button></div>
+<div id="idle"><h2>先选择与手机同网的网卡</h2><p>通常选择 WLAN 或以太网。点击「启动配对」后，手机就可以连接这台电脑。</p></div>
+<div id="running" hidden>
+<div class="address"><div><small>手机插件中填写的电脑 IP</small><div id="ip"></div></div><button id="copy">复制 IP</button></div>
+<div id="wait"><h2>两边核对数字，无需输入配对码</h2>
+<ol><li>手机打开扩展设置里的「局域网调试」。</li><li>填入上方 IP，选好分享内容，点「连接并分享」。</li><li>这里将显示与手机相同的 6 位数字。</li></ol></div>
+<div id="request" hidden><h2>核对手机上的数字</h2><p id="peer"></p><div id="digits"></div>
+<div class="actions"><button id="deny">拒绝</button><button class="primary" id="allow">数字相同，允许</button></div></div>
+<div id="paired" hidden><h2>已允许这台手机</h2><p>请在手机点「数字相同，继续分享」。若手机已重载或断开，请重新发起配对。</p></div>
+<div id="online" hidden><h2>手机正在分享</h2><dl><dt>角色卡</dt><dd id="card"></dd><dt>世界书</dt><dd id="book"></dd><dt>最近命中</dt><dd id="hits"></dd><dt>修改提案</dt><dd id="proposal"></dd></dl></div>
+<div class="foot"><button id="reset" class="flat">重置配对</button><button id="stop" class="flat">停止连接</button></div></div>
+</section>
+<aside><section id="quick"><h2>扫码连接</h2><p id="qrnote">启动配对后，可用手机相机扫码。</p><div id="scan" hidden><img id="qr" alt="本机配对二维码"><label><input type="checkbox" id="old"> 我用的是 1.0 版插件</label><button id="copyCode">复制配对信息</button></div></section>
+<section class="tip"><b>交给 Agent</b><p>连接后，让 Agent 在项目目录执行</p><code>node agent.mjs inspect</code><button id="prompt">复制调试指令</button></section></aside>
+</div><footer>仅在可信的局域网使用 · 二维码含配对密钥，请勿转发 · 退出服务可立即断开连接</footer>
+</main></body></html>

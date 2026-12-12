@@ -8,6 +8,7 @@ import {execFile,spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {copy,randomId,importKey,seal,open,diffs} from './shared.js';
 import {collect,apply,observe} from './host.js';
+import {ephemeral,commit,compare} from './pair.js';
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tl-test-'));
 process.env.TAVERN_LINK_DATA=tmp;
 const {serve}=await import('./pc/server.mjs');
@@ -20,7 +21,7 @@ try {
     const url='http://127.0.0.1:'+server.address().port;
     await promisify(execFile)('git',['clone','--depth=1',url+'/TavernLink.git',path.join(tmp,'clone')],{windowsHide:true});
     assert.ok(fs.existsSync(path.join(tmp,'clone','manifest.json')));
-    for (const name of ['index.js','host.js','style.css','shared.js','manifest.json']) {
+    for (const name of ['index.js','host.js','style.css','shared.js','manifest.json','pair.js']) {
         assert.equal(fs.readFileSync(path.join(tmp,'clone',name),'utf8').replaceAll('\r',''),
             fs.readFileSync(new URL('./'+name,import.meta.url),'utf8').replaceAll('\r',''));
     }
@@ -121,6 +122,36 @@ try {
     assert.equal(JSON.parse(lines[2].result.content[0].text).entry.uid,7);
     await send({type:'bye'});assert.equal(run('status').online,false);
     console.log('PASS  MCP stdio and disconnect');
+    const {panel}=await import('./pc/gui.mjs');
+    const gui=await panel(0,{networks:[{name:'Virtual',ip:'127.0.0.1'}],lanPort:0});
+    const control=async(action,args={})=>{
+        const r=await net(gui.origin+'/control',{method:'POST',headers:{Origin:gui.origin,'X-Tavern':'panel'},body:JSON.stringify({action,...args})});
+        assert.equal(r.status,200);return r.json();
+    };
+    try{
+        assert.equal((await net(gui.origin+'/control',{method:'POST'})).status,403);
+        const initial=await control('start',{ip:'127.0.0.1'});
+        assert.ok(initial.qr.startsWith('data:image/svg+xml;base64,'));
+        const local='http://'+initial.view.address;
+        const call=(m)=>net(local+'/pair',{method:'POST',body:JSON.stringify(m)});
+        const phone=await ephemeral();
+        const init=await (await call({action:'begin',commit:await commit(phone.pub)})).json();
+        const {id,pub}=init;
+        const result=await compare(phone,pub,id,true);
+        const reveal={action:'reveal',id,pub:phone.pub};
+        assert.equal((await call(reveal)).status,200);
+        assert.equal((await call(reveal)).status,403);
+        const ui=await control('state');
+        assert.equal(ui.view.request.digits,result.digits);assert.equal(ui.qr,null);
+        const upload=async()=>net(local+'/sync',{method:'POST',body:await seal(result.key,{sid:randomId(),seq:1,nonce:randomId(),type:'share',snap},'phone')});
+        assert.equal((await upload()).status,403);
+        await control('decide',{id,yes:true});
+        assert.equal((await (await call({action:'status',id})).json()).ready,true);
+        assert.equal((await upload()).status,200);
+        assert.equal((await control('state')).view.connected,true);
+        await control('stop');
+        console.log('PASS  desktop panel, isolated control, QR, numeric match and consent');
+    }finally{await control('exit');}
 } finally {
     globalThis.fetch=net;
     if(server) await new Promise(ok=>{server.close(ok);server.closeAllConnections();});

@@ -1,5 +1,6 @@
 import {check,copy,privateIP,randomId,importKey,seal,open,diffs} from './shared.js';
 import {current,collect,apply,observe} from './host.js';
+import {ephemeral,commit,compare} from './pair.js';
 
 function mount(root) {
     const box = document.createElement('div');
@@ -7,8 +8,9 @@ function mount(root) {
     box.className='extension_container';
     box.innerHTML='<details><summary>局域网调试 · Tavern Link <small data-el="badge">未连接</small></summary>'+
         '<section><b>01　配对电脑</b>'+
-        '<input class="text_pole" data-el="host" placeholder="电脑地址，例如 192.168.1.20:8177" autocomplete="off">'+
-        '<input class="text_pole" data-el="code" type="password" autocomplete="off" placeholder="电脑上显示的配对码，可带短横线">'+
+        '<input class="text_pole" data-el="host" placeholder="输入电脑 IP 或粘贴扫码结果" autocomplete="off">'+
+        '<small data-el="hint">电脑打开 Start.cmd，输入 IP 即可。默认端口 8177。</small>'+
+        '<details data-el="legacy"><summary>兼容旧版或命令行</summary><input class="text_pole" data-el="code" type="password" autocomplete="off" placeholder="粘贴配对码"></details>'+
         '<b>02　选择本次分享的内容</b><button data-el="list">刷新角色与书单</button>'+
         '<label><input type="checkbox" data-el="card"> <span data-el="name"></span></label>'+
         '<label>世界书<select data-el="book"></select></label>'+
@@ -17,18 +19,28 @@ function mount(root) {
         '<small>电脑会保存所选内容。世界书包含最近一次全局激活中属于该书的编号。每次写回均需在此确认。</small>'+
         '<div class="tl-row"><button class="tl-main" data-el="connect">连接并分享</button><button data-el="stop" disabled>断开</button></div>'+
         '<div data-el="state" role="status">先在电脑启动 Tavern Link。仅在可信局域网内使用。</div>'+
+        '<div data-el="verify" hidden><strong data-el="digits"></strong><p>请对照电脑上的数字。两边相同，先点电脑上的「允许」，再点下方按钮。</p><button class="tl-main" data-el="match">数字相同，继续分享</button></div>'+
         '<div data-el="review" hidden><b>03　核对修改</b><div data-el="reason"></div><div data-el="diff"></div>'+
         '<div class="tl-row"><button data-el="reject">拒绝</button><button class="tl-main" data-el="accept">确认写入</button></div></div></section></details>';
     for (const b of box.querySelectorAll('button')) b.type='button';
     root.append(box);
     const ui = Object.fromEntries(Array.from(box.querySelectorAll('[data-el]'),e=>[e.dataset.el,e]));
-    let session = null, shown = null, busy = false;
+    let session = null, shown = null, busy = false, paired=null;
+    try {ui.host.value=localStorage.getItem('tavernlink.lastAddress')||'';}catch{}
+    ui.host.oninput=()=>{
+        paired=null;ui.code.value='';
+        const qr=/^TL1\|([\d.:]+)\|([0-9a-f]{32})$/i.exec(ui.host.value.trim());
+        if(qr){ui.host.value=qr[1];ui.code.value=qr[2];}
+        ui.hint.textContent=qr?'已识别二维码，选择内容后点连接。':'只需填写电脑 IP，无需输入配对码。';
+    };
+    ui.code.oninput=()=>{paired=null;};
     const status = (text,badge) => {ui.state.textContent=text; ui.badge.textContent=badge;};
     const message = e => String(e?.message || e).slice(0,230);
     const lock = () => {
         for (const k of ['list','card','host','code','book','count','live']) ui[k].disabled = !!session;
         if (!session && !shown?.avatar) ui.card.disabled = true;
-        ui.stop.disabled = !session || busy;
+        ui.stop.disabled = !session || (busy && !session?.cancel);
+        ui.stop.textContent=session?.cancel?'取消配对':'断开';
         ui.connect.disabled = busy || !!session?.proposal || !!session?.result;
         ui.connect.textContent = session?'重新分享':'连接并分享';
         ui.accept.disabled=ui.reject.disabled=busy || !!session?.result;
@@ -74,7 +86,47 @@ function mount(root) {
         ui.diff.replaceChildren(); ui.reason.textContent='';
         lock(); status(note,'未连接');
     }
-    ui.stop.onclick=()=>{ui.code.value='';stop('已停止分享，电脑上的快照与备份仍保留。');};
+    ui.stop.onclick=()=>{
+        ui.code.value='';paired=null;
+        if(session?.cancel) return session.cancel();
+        stop('已停止分享，电脑上的快照与备份仍保留。');
+    };
+    async function pairPC(s) {
+        const local=await ephemeral();
+        async function send(data){
+            const abort=new AbortController();
+            const timeout=setTimeout(()=>abort.abort(),30000);
+            try {
+                const r=await fetch('/proxy/'+encodeURIComponent(s.url.replace(/sync$/,'pair')),
+                    {method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'text/plain'},signal:abort.signal});
+                check(r.ok,r.status===404?'请用新版电脑端 Start.cmd 启动图形界面':r.status===409?'电脑已连接其他手机，请在电脑重置配对':'配对未完成，请检查电脑地址、授权或稍后重试');
+                return await r.json();
+            } finally {clearTimeout(timeout);}
+        }
+        const {id,pub}=await send({action:'begin',commit:await commit(local.pub)});
+        const result=await compare(local,pub,id,true);
+        await send({action:'reveal',id,pub:local.pub});
+        ui.digits.textContent=result.digits.slice(0,3)+' '+result.digits.slice(3);
+        ui.verify.hidden=false;
+        status('核对数字后再分享，当前尚未发送内容。','等待确认');
+        try {
+            await new Promise((resolve,reject)=>{
+                const timer=setTimeout(()=>{reject(Error('配对已过期，请重试'));},90000);
+                s.cancel=()=>{clearTimeout(timer);reject(Error('已取消配对'));};
+                ui.match.onclick=async()=>{
+                    try {
+                        const ack=await send({action:'status',id});
+                        if(ack.ready){clearTimeout(timer);resolve();}
+                        else if(!ack.pending){clearTimeout(timer);reject(Error('电脑已拒绝或请求过期'));}
+                        else status('请先在电脑上点「允许」，再点下方按钮。','等待确认');
+                    } catch(e){clearTimeout(timer);reject(e);}
+                };
+                lock();
+            });
+        } catch(e){send({action:'cancel',id}).catch(()=>{});throw e;}
+        finally {ui.verify.hidden=true;ui.match.onclick=null;s.cancel=null;lock();}
+        return result.key;
+    }
     function preview(s,p) {
         const changes=diffs(s.snap,p);
         ui.reason.textContent=(p.target==='card'?s.snap.card.name:s.snap.world.name)+' · '+p.reason;
@@ -143,9 +195,13 @@ function mount(root) {
             busy=true;
             const s=session={scope,url:'http://'+ip+':'+port+'/sync',seq:0,errors:0,end:Date.now()+1800000};
             lock(); status('正在读取所选内容。首次使用请核对并允许电脑地址。','配对中');
-            s.key=await importKey(ui.code.value); s.sid=randomId();
+            const address=ip+':'+port;
+            s.key=paired?.address===address?paired.key:ui.code.value.trim()?await importKey(ui.code.value):await pairPC(s);
+            s.sid=randomId();
             s.snap=await collect(scope);
             await exchange(s,{type:'share',snap:s.snap});
+            paired={address,key:s.key};ui.code.value='';
+            try{localStorage.setItem('tavernlink.lastAddress',address);}catch{}
             s.ready=true;
             s.label='已分享'+(scope.card?'角色卡 ':'')+(scope.book?'《'+scope.book+'》 '+Object.keys(s.snap.world.entries).length+' 条 ':'')+(scope.count?'及最近聊天':' · 未分享聊天')+'。试聊后请重新分享。';
             if (scope.book && ui.live.checked) {
@@ -157,7 +213,7 @@ function mount(root) {
                 } catch {s.label+=' 当前无法实时观察。';}
             }
             busy=false; lock(); status(s.label,'已连接'); schedule(s);
-        } catch(e) {stop(message(e));}
+        } catch(e) {paired=null;ui.code.value='';stop(message(e));}
     };
     async function decide(accept) {
         const s=session;
