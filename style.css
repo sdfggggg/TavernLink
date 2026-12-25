@@ -1,3 +1,4 @@
+#tavern-link [data-el=state][data-error=yes] { border:1px solid #e38750; background:#df722b20; padding:12px; border-radius:9px; opacity:1; font-weight:600; }
 #tavern-link [data-el=verify] { background:#398e8220; padding:12px; border-radius:12px; text-align:center; }
 #tavern-link [data-el=digits] { font:700 32px/1.6 monospace; letter-spacing:3px; }
 #tavern-link [data-el=legacy] { border:none; font-size:.86em; padding:0; opacity:.88; }

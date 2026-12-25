@@ -72,16 +72,19 @@ async function lastActivation(name) {
         return activation(batch,name,'last_global');
     } catch { return {state:'unavailable'}; }
 }
-export async function collect(scope) {
+export async function collect(scope,stage=()=>{}) {
+    stage('scope');
     guard(scope);
     check(scope.book || (scope.card && scope.avatar),'请选择角色卡或世界书');
     const snap = {base:randomId(),captured:new Date().toISOString()};
-    if (scope.card) snap.card = await readCard(scope.avatar);
+    if (scope.card) {stage('card');snap.card = await readCard(scope.avatar);}
     if (scope.book) {
+        stage('book');
         snap.world = cleanBook(scope.book,await diskBook(scope.book));
         snap.activation = await lastActivation(scope.book);
     }
-    guard(scope);
+    stage('scope');guard(scope);
+    if (scope.count) stage('messages');
     if (scope.count) snap.messages = ctx().chat.filter(x=>x && !x.is_system && typeof x.mes==='string')
         .slice(-scope.count).map(x=>({role:x.is_user?'user':'character',text:x.mes}));
     return copy(snap);

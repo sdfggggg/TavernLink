@@ -149,6 +149,29 @@ try {
         assert.equal((await (await call({action:'status',id})).json()).ready,true);
         assert.equal((await upload()).status,200);
         assert.equal((await control('state')).view.connected,true);
+        const attempt=randomId();
+        let n=0;
+        async function sendPart(payload) {
+            const nonce=randomId();
+            const body=await seal(result.key,{sid:attempt,seq:++n,nonce,...payload},'phone');
+            const response=await net(local+'/sync',{method:'POST',body});
+            const answer=await open(result.key,await response.text(),'pc');
+            assert.equal(answer.nonce,nonce);
+            return answer;
+        }
+        assert.equal((await sendPart({type:'hello'})).version,2);
+        assert.equal((await sendPart({type:'issue',stage:'book'})).ok,true);
+        assert.match((await control('state')).view.progress,/世界书/);
+        const next={base:randomId(),card:{name:'示例',description:'文'.repeat(46000)}};
+        const parts=JSON.stringify(next).match(/[\s\S]{1,16000}/g);
+        assert.equal((await sendPart({type:'finish'})).ok,false);
+        for(let i=0;i<parts.length;i++){
+            assert.equal((await sendPart({type:'part',text:parts[i],i,total:parts.length})).ok,true);
+            assert.equal(run('status').base,snap.base);
+        }
+        assert.equal((await sendPart({type:'finish'})).ok,true);
+        assert.deepEqual(run('read',{part:'card'}),next);
+        console.log('PASS  verified channel, failure stage and complete-only snapshot upload');
         await control('stop');
         console.log('PASS  desktop panel, isolated control, QR, numeric match and consent');
     }finally{await control('exit');}

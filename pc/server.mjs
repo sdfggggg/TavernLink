@@ -24,7 +24,7 @@ function installer() {
             fs.copyFileSync(path.join(root,name),path.join(repo,name));
         git(['init','-q','-b','main','--template=']);
         git(['add','--','.']);
-        git(['-c','user.name=TavernLink','-c','user.email=local@example.invalid','commit','-q','-m','Tavern Link 1.1.0']);
+        git(['-c','user.name=TavernLink','-c','user.email=local@example.invalid','commit','-q','-m','Tavern Link 1.1.1']);
         const adv=Buffer.concat([Buffer.from('001e# service=git-upload-pack\n0000'),
             git(['upload-pack','--stateless-rpc','--advertise-refs','.'])]);
         return {adv,clean,hash:git(['rev-parse','HEAD']).toString().trim(),
@@ -41,6 +41,15 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
     let key=await importKey(code);
     const pair=pairing();
     let pairedId=null;
+    let progress='',verified=false;
+    const steps=new Map([
+        ['scope','请在手机选择当前角色卡或一本世界书，再点分享。'],
+        ['card','读取角色卡失败。请在手机刷新角色，或仅分享世界书。'],
+        ['book','读取世界书失败。可先选择不分享世界书，单独测试角色卡。'],
+        ['messages','聊天读取失败。请关闭聊天分享后重试。'],
+        ['upload','上传未完成。请先缩小分享范围，再点重试。']
+    ]);
+    let attempt=null,parts=[],count=0;
     let inst;
     try {inst=installer();} catch(e) {log('安装源未启动，请检查 Git 是否安装。已装扩展仍可配对。'+e.message);}
     const issued=Date.now();
@@ -58,9 +67,41 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
     function processMessage(m) {
         check(idOK(m.sid) && idOK(m.nonce) && Number.isSafeInteger(m.seq) && m.seq>0,'消息格式错误');
         check(m.seq>(sessions.get(m.sid)||0),'消息已处理');
+        if(m.type==='hello'){
+            check(!sessions.has(m.sid),'请重新连接');
+            verified=true;
+            attempt=m.sid;parts=[];count=0;
+            progress='加密连接已验证，等待手机读取所选内容。';
+            sessions.set(m.sid,m.seq);
+            return {version:2};
+        }
+        if(m.type==='issue' && attempt===m.sid && steps.has(m.stage)){
+            parts=[];count=0;
+            sessions.set(m.sid,m.seq);
+            progress=steps.get(m.stage);
+            return {};
+        }
+        if(m.type==='part' && attempt===m.sid){
+            check(Number.isInteger(m.total) && m.total>0 && m.total<=438 &&
+                m.i===parts.length && m.i<m.total && (!count || count===m.total) &&
+                typeof m.text==='string' && m.text.length<=16000,'快照分段不完整，请重试');
+            count=m.total;
+            parts.push(m.text);
+            sessions.set(m.sid,m.seq);
+            progress='正在接收快照 '+parts.length+' / '+count;
+            return {};
+        }
+        if(m.type==='finish'){
+            check(attempt===m.sid && count>0 && parts.length===count,'快照尚未传完');
+            const json=parts.join('');
+            parts=[];count=0;
+            check(Buffer.byteLength(json)<7000000,'快照过大');
+            m={...m,type:'share',snap:JSON.parse(json)};
+        }
         if (m.type==='share') {
-            check(!sessions.has(m.sid),'请重新发起分享');
+            check(!sessions.has(m.sid) || attempt===m.sid,'请重新发起分享');
             share(m.snap);
+            attempt=null;progress='';verified=true;parts=[];count=0;pair.clear();
             sessions.set(m.sid,m.seq);
             active=m.sid;
             record({connected:true,base:snapshot.base,waiting:null});
@@ -70,7 +111,7 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
         check(active===m.sid,'分享已结束或已被替换');
         sessions.set(m.sid,m.seq);
         if (m.type==='bye') {
-            active=null;record({connected:false,waiting:null});return {};
+            active=null;verified=false;progress='手机已结束分享。';record({connected:false,waiting:null});return {};
         }
         if (m.type==='result') {
             if (lastResult===m.id && idOK(m.id)) return {};
@@ -115,10 +156,14 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
             const peer=req.socket.remoteAddress;
             if (!peer || (!privateIP(peer) && peer!=='127.0.0.1')) return send(403);
             const route=req.method+' '+req.url;
-            if (route==='GET /') return send(200,'Tavern Link 1.1.0 OK');
+            if (route==='GET /') return send(200,'Tavern Link 1.1.1 OK');
             if (gui && route==='POST /pair') {
                 const m=JSON.parse((await body(req,1500)).toString());
-                if(m.action==='status') return send(200,JSON.stringify({ready:!!pairedId && pairedId===m.id,pending:!!pair.view() && pair.view().id===m.id}));
+                if(m.action==='status'){
+                    const ready=!!pairedId && pairedId===m.id;
+                    if(ready && !verified) progress='手机已确认数字，尚未收到快照。请检查手机上的分享内容与错误提示。';
+                    return send(200,JSON.stringify({ready,pending:pair.view()?.id===m.id}));
+                }
                 if(active && Date.now()-state.seen<18000) return send(409);
                 return send(200,JSON.stringify(await pair.handle(m,peer)));
             }
@@ -135,7 +180,10 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
             if(m.type==='share') pair.clear();
             let result;
             try {result={ok:true,...processMessage(m)};}
-            catch(e) {result={ok:false,error:e.message};}
+            catch(e) {
+                if(m.type==='share'||m.type==='finish')progress='电脑未保存快照，请查看手机上的错误提示。';
+                result={ok:false,error:e.code?('电脑端保存失败 '+e.code):e.message};
+            }
             send(200,await seal(key,{nonce:m.nonce,...result},'pc'));
         } catch {send(403);}
     });
@@ -153,13 +201,17 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
     server.panel=()=>({
         address,install:!!inst && Date.now()-issued<900000,
         connected:!!active && Date.now()-state.seen<18000,request:pair.view(),
-        paired:!!pairedId,waiting:!!state.waiting,last:state.last?.status,
+        paired:!!pairedId || verified,progress,verified,waiting:!!state.waiting,last:state.last?.status,
         card:snapshot?.card?.name,world:snapshot?.world?.name,entries:Object.keys(snapshot?.world?.entries||{}).length,
         hits:snapshot?.activation?.uids?.slice(0,25),seen:state.seen
     });
     server.confirm=(id,yes)=>{
         const k=pair.decide(id,yes);
-        if(k){key=k;pairedId=id;active=null;snapshot=null;record({connected:false,waiting:null,base:null,last:null});}
+        if(k){
+            key=k;pairedId=id;active=null;snapshot=null;attempt=null;verified=false;progress='';
+            sessions.clear();parts=[];count=0;
+            record({connected:false,waiting:null,base:null,last:null});
+        }
     };
     if(gui) return server;
     log('\nTavern Link  ·  等待安卓酒馆连接\n');

@@ -22,6 +22,8 @@ function render(data) {
     if(!img)$('qr').removeAttribute('src');
     if(!v)return;
     $('ip').textContent=ip;
+    $('pairTitle').textContent=v.verified?'已验证配对，尚未分享':'已允许这台手机';
+    $('progress').textContent=v.progress||'请在手机点「数字相同，继续分享」。若手机已重载或断开，请重新发起配对。';
     const mode=v.request?'request':v.connected?'online':v.paired?'paired':'wait';
     for(const k of ['request','online','paired','wait']) $(k).hidden=k!==mode;
     if(v.request){
