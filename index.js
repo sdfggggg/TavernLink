@@ -6,7 +6,7 @@ function mount(root) {
     const box = document.createElement('div');
     box.id='tavern-link';
     box.className='extension_container';
-    box.innerHTML='<details><summary>局域网调试 · Tavern Link <small data-el="badge">未连接</small></summary>'+
+    box.innerHTML='<details><summary>局域网调试 · Tavern Link 1.1.2 <small data-el="badge">未连接</small></summary>'+
         '<section><b>01　配对电脑</b>'+
         '<input class="text_pole" data-el="host" placeholder="输入电脑 IP 或粘贴扫码结果" autocomplete="off">'+
         '<small data-el="hint">电脑打开 Start.cmd，输入 IP 即可。默认端口 8177。</small>'+
@@ -242,6 +242,7 @@ function mount(root) {
                     s.label=s.label.replace('试聊后请重新分享。','实时观察已开启，仅自动更新命中编号。');
                 } catch {s.label+=' 当前无法实时观察。';}
             }
+            if(s.snap.world?.readOnly)s.label+=' 其中 '+s.snap.world.readOnly+' 条编号异常，仅供查看。';
             busy=false; lock(); status(s.label,'已连接'); schedule(s);
         } catch(e) {
             const detail=stages[stage]+'失败 · '+message(e);

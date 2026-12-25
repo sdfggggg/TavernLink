@@ -43,11 +43,24 @@ async function diskBook(name) {
 }
 function cleanBook(name,d) {
     const entries = {};
-    for (const [id,e] of Object.entries(d.entries)) {
-        check(uidOK(id) && object(e) && String(e.uid ?? id)===id,'世界书包含不支持的条目编号');
-        entries[id] = pick(e,[...worldKeys,...extra]);
+    const rows=Object.entries(d.entries);
+    const counts=new Map();
+    for(const [id,e] of rows){
+        const uid=String(e?.uid ?? id);
+        counts.set(uid,(counts.get(uid)||0)+1);
     }
-    return {name,entries};
+    let readOnly=0;
+    for (const [id,e] of rows) {
+        const uid=String(e?.uid ?? id);
+        if(uidOK(id) && object(e) && uid===id && counts.get(uid)===1){
+            entries[id] = pick(e,[...worldKeys,...extra]);
+        }else{
+            const ref='readonly-'+(++readOnly);
+            entries[ref]={...pick(object(e)?e:{},[...worldKeys,...extra]),readOnly:true,sourceKey:id,
+                triggerUid:object(e) && counts.get(uid)===1 && (typeof e.uid==='string'||Number.isSafeInteger(e.uid))?uid:null};
+        }
+    }
+    return readOnly?{name,entries,readOnly}:{name,entries};
 }
 function activation(batch,name,state) {
     const entries=batch?.entries ?? batch?.activated?.entries;

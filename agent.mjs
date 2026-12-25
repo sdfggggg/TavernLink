@@ -23,6 +23,7 @@ function inspect(s,query='',start=0,limit=60) {
     function issue(uid,text) { if (issues.length<100) issues.push({uid,text}); }
     const seen=new Map();
     for (const [uid,e] of entries) {
+        if(e.readOnly)issue(uid,'原条目编号不规范或重复，仅供查看');
         if (e.disable) continue;
         if (!e.content?.trim()) issue(uid,'正文为空');
         if (!e.constant && !e.vectorized && !e.key?.some(k=>k.trim())) issue(uid,'无主关键词，检查是否依赖外部触发');
@@ -45,7 +46,8 @@ function inspect(s,query='',start=0,limit=60) {
         hints:issues,total:entries.length,matched:filtered.length,start,
         rows:filtered.slice(start,start+limit).map(([uid,e])=>({uid,comment:e.comment,key:e.key,disable:e.disable,
             constant:e.constant,probability:e.useProbability?e.probability:undefined,
-            lastHit:activated?activated.includes(uid):null,length:e.content?.length}))};
+            readOnly:e.readOnly,sourceKey:e.sourceKey,triggerUid:e.triggerUid,
+            lastHit:activated?e.readOnly?(e.triggerUid==null?null:activated.includes(e.triggerUid)):activated.includes(uid):null,length:e.content?.length}))};
 }
 function propose(s,input) {
     const live=status();
@@ -77,7 +79,7 @@ export function run(name,a={}) {
     if (name==='inspect') return inspect(s,a.query,a.start,a.limit);
     if (name==='read') {
         if (a.part==='card' || a.part==='messages') {check(s[a.part],'未分享该内容');return {base:s.base,[a.part]:s[a.part]};}
-        check(a.part==='entry' && uidOK(a.uid) && s.world?.entries[a.uid],'请指定已分享的条目 UID');
+        check(a.part==='entry' && (uidOK(a.uid)||/^readonly-\d+$/.test(a.uid)) && s.world?.entries[a.uid],'请指定已分享的条目 UID 或只读编号');
         return {base:s.base,book:s.world.name,uid:a.uid,entry:s.world.entries[a.uid]};
     }
     if (name==='propose') return propose(s,a);
@@ -101,7 +103,7 @@ async function mcp() {
         try {req=JSON.parse(line);} catch {send({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}});continue;}
         if (req?.id===undefined) continue;
         const reply={jsonrpc:'2.0',id:req.id};
-        if (req.method==='initialize') reply.result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'tavern-link',version:'1.1.1'}};
+        if (req.method==='initialize') reply.result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'tavern-link',version:'1.1.2'}};
         else if (req.method==='ping') reply.result={};
         else if (req.method==='tools/list') reply.result={tools};
         else if (req.method==='tools/call' && tools.some(t=>t.name===req.params?.name)) {

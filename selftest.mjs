@@ -49,6 +49,16 @@ try {
     };
     const scope={card:true,avatar:card.avatar,chat:'demo',book:'夜市',count:0};
     let snap=await collect(scope);
+    const originalBook=book;
+    book={entries:{...book.entries,12:{uid:15,content:'错位'},'001':{uid:1,content:'前导零'},
+        '9999999999999999':{uid:'9999999999999999',content:'长编号'},x:null,y:{uid:15,content:'重复'}}};
+    const mixed=await collect(scope);
+    assert.equal(mixed.world.readOnly,5);
+    assert.equal(mixed.world.entries[7].content,'灯');
+    assert.equal(mixed.world.entries['readonly-1'].triggerUid,null);
+    assert.throws(()=>diffs(mixed,{base:mixed.base,target:'world',reason:'测试',changes:{'readonly-1':{content:'禁止写回'}}}));
+    book=originalBook;
+    console.log('PASS  mixed world IDs remain readable, ambiguous writes blocked');
     assert.equal(snap.messages,undefined);assert.deepEqual(snap.activation.uids,['7']);
     assert.ok(!JSON.stringify(snap).includes('secret'));
     assert.equal((await collect({...scope,count:4})).messages.length,1);

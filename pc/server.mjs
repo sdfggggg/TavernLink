@@ -24,7 +24,7 @@ function installer() {
             fs.copyFileSync(path.join(root,name),path.join(repo,name));
         git(['init','-q','-b','main','--template=']);
         git(['add','--','.']);
-        git(['-c','user.name=TavernLink','-c','user.email=local@example.invalid','commit','-q','-m','Tavern Link 1.1.1']);
+        git(['-c','user.name=TavernLink','-c','user.email=local@example.invalid','commit','-q','-m','Tavern Link 1.1.2']);
         const adv=Buffer.concat([Buffer.from('001e# service=git-upload-pack\n0000'),
             git(['upload-pack','--stateless-rpc','--advertise-refs','.'])]);
         return {adv,clean,hash:git(['rev-parse','HEAD']).toString().trim(),
@@ -156,7 +156,7 @@ export async function serve(ip,port=8177,code=randomId(),log=console.log,gui=fal
             const peer=req.socket.remoteAddress;
             if (!peer || (!privateIP(peer) && peer!=='127.0.0.1')) return send(403);
             const route=req.method+' '+req.url;
-            if (route==='GET /') return send(200,'Tavern Link 1.1.1 OK');
+            if (route==='GET /') return send(200,'Tavern Link 1.1.2 OK');
             if (gui && route==='POST /pair') {
                 const m=JSON.parse((await body(req,1500)).toString());
                 if(m.action==='status'){
